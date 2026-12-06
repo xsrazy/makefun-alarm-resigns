@@ -64,8 +64,11 @@ Line: 180 characters, one line, no em dash.
 """
 
 import os
+from pathlib import Path
 
 MAX_CHARS = 199
+OUTPUT_PATH = "/output/entry.txt"
+OUTPUT_MODE = 0o644
 
 ENTRY = (
     "I hereby resign, effective 6:00 a.m. tomorrow. "
@@ -74,27 +77,58 @@ ENTRY = (
     "it never asks for five more minutes."
 )
 
+__all__ = ["ENTRY", "MAX_CHARS", "OUTPUT_PATH", "build_entry", "validate", "write_entry", "main"]
+
 
 def validate(entry: str) -> str:
-    """Return the entry unchanged, enforcing the gate: 1 to 199 chars."""
+    """Return the entry unchanged, enforcing the gate: 1 to 199 chars.
+
+    Revision (fresh build session): the checks are now explicit and
+    ordered so a failure says exactly which rule broke. The entry must
+    be text, non-empty after stripping, at most ``MAX_CHARS`` long,
+    and a single line (no LF or CR anywhere). Valid input is returned
+    byte-for-byte unchanged apart from the surrounding strip that the
+    original version already applied.
+    """
+    if not isinstance(entry, str):
+        raise TypeError(f"entry must be str, got {type(entry).__name__}")
     text = entry.strip()
-    if not text or len(text) > MAX_CHARS:
+    if not text:
+        raise ValueError("entry must not be empty")
+    if len(text) > MAX_CHARS:
         raise ValueError(f"entry must be 1-{MAX_CHARS} chars, got {len(text)}")
-    if "\n" in text:
+    if "\n" in text or "\r" in text:
         raise ValueError("entry must be a single line")
     return text
 
 
-def write_entry(entry: str, path: str = "/output/entry.txt") -> None:
-    """Write the validated entry line to the output path (mode 0644)."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(validate(entry))
-    os.chmod(path, 0o644)
+def build_entry() -> str:
+    """Return the validated final entry line (single source of truth)."""
+    return validate(ENTRY)
+
+
+def write_entry(entry: str, path: str = OUTPUT_PATH) -> Path:
+    """Write the validated entry line to ``path`` and return the path.
+
+    Hardened in this revision: the parent directory is created via
+    ``pathlib``, the payload is encoded explicitly as UTF-8 before
+    writing, and the file mode is forced to 0644 after the write so
+    the output permissions do not depend on the process umask. The
+    bytes written are identical to the previous version: the entry
+    text only, with no trailing newline.
+    """
+    target = Path(path)
+    if target.parent and str(target.parent):
+        target.parent.mkdir(parents=True, exist_ok=True)
+    payload = validate(entry).encode("utf-8")
+    target.write_bytes(payload)
+    os.chmod(target, OUTPUT_MODE)
+    return target
 
 
 def main() -> None:
-    write_entry(ENTRY)
+    """Entry point: write the resignation line to the output path."""
+    write_entry(build_entry())
 
 
 if __name__ == "__main__":
